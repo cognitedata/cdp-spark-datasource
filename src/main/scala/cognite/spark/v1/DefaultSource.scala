@@ -13,6 +13,7 @@ import cognite.spark.v1.fdm.FlexibleDataModelRelationFactory.{
 }
 import com.cognite.sdk.scala.common.{BearerTokenAuth, OAuth2, TicketAuth}
 import com.cognite.sdk.scala.v1.fdm.common.Usage
+import com.cognite.sdk.scala.v1.fdm.instances.TypePropertyDefinition
 import com.cognite.sdk.scala.v1.fdm.views.ViewReference
 import com.cognite.sdk.scala.v1.{CogniteExternalId, CogniteId, CogniteInternalId}
 import fs2.Stream
@@ -27,7 +28,9 @@ import org.typelevel.ci.CIString
 import sttp.model.Uri
 
 import java.time.Instant
+import java.util.UUID
 import scala.reflect.classTag
+import scala.util.chaining._
 
 class DefaultSource
     extends RelationProvider
@@ -198,6 +201,11 @@ class DefaultSource
         new DataSetsRelation(config)(sqlContext)
       case FlexibleDataModelBaseRelation.name =>
         createFlexibleDataModelRelation(parameters, config, sqlContext)
+      case BatchApiRelation.name =>
+        val beginRequestId = 
+           UUID.fromString(parameters.getOrElse("beginRequestId", sys.error("Begin reques id must be specified")))
+        val typing = parameters.get("typing").flatMap(tryParseTyping(_))
+        new BatchApiRelation(config, beginRequestId, typing)(sqlContext)
       case _ => sys.error("Unknown resource type: " + resourceType)
     }
   }
@@ -569,6 +577,16 @@ object DefaultSource {
       .flatMap(_.as[List[CogniteId]])
       .getOrElse(List(CogniteExternalId(jsonIds)))
 
+  }
+
+  private[v1] def tryParseTyping(jsonTyping: String): Option[Map[String, Map[String, Map[String, TypePropertyDefinition]]]] = {
+    parse(jsonTyping)
+      .flatMap(_.as[Map[String, Map[String, Map[String, TypePropertyDefinition]]]])
+      .tap {
+          case Left(ex) => logger.warn(ex)(s"Failed to parse typing: \'$jsonTyping\'")
+          case _ => ()
+      }
+      .toOption
   }
 
   private def extractDataModelBasedCorePropertyRelation(
