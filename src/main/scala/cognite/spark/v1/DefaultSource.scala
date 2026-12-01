@@ -579,7 +579,7 @@ object DefaultSource {
 
   }
 
-  private[v1] def tryParseTyping(jsonTyping: String): Option[Map[String, Map[String, Map[String, TypePropertyDefinition]]]] = {
+  private def tryParseTyping(jsonTyping: String): Option[Map[String, Map[String, Map[String, TypePropertyDefinition]]]] = {
     parse(jsonTyping)
       .flatMap(_.as[Map[String, Map[String, Map[String, TypePropertyDefinition]]]])
       .tap {
