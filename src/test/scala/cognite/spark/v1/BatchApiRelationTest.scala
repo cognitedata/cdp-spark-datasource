@@ -150,7 +150,7 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
       config: RelationConfig,
       pollInterval: FiniteDuration = 1.millisecond,
       maxPollDuration: FiniteDuration = 1.second) =
-    new BatchApiRelation(config, statusId, Some(Map.empty), pollInterval, maxPollDuration)(
+    new BatchApiRelation(config, statusId, Map.empty, pollInterval, maxPollDuration)(
       spark.sqlContext)
 
   private def readAll(relation: BatchApiRelation, api: FakeBatchApi): List[String] = {
