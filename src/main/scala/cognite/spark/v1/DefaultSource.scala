@@ -30,7 +30,6 @@ import sttp.model.Uri
 import java.time.Instant
 import java.util.UUID
 import scala.reflect.classTag
-import scala.util.chaining._
 
 class DefaultSource
     extends RelationProvider
@@ -205,7 +204,7 @@ class DefaultSource
         val beginRequestId =
           UUID.fromString(
             parameters.getOrElse("beginRequestId", sys.error("Begin reques id must be specified")))
-        val typing = parameters.get("typing").flatMap(tryParseTyping(_))
+        val typing = parseTyping(parameters.getOrElse("typing", sys.error("Typing must be specified")))
         new BatchApiRelation(config, beginRequestId, typing)(sqlContext)
       case _ => sys.error("Unknown resource type: " + resourceType)
     }
@@ -580,15 +579,14 @@ object DefaultSource {
 
   }
 
-  private def tryParseTyping(
-      jsonTyping: String): Option[Map[String, Map[String, Map[String, TypePropertyDefinition]]]] =
+  private def parseTyping(
+      jsonTyping: String): Map[String, Map[String, Map[String, TypePropertyDefinition]]] =
     parse(jsonTyping)
       .flatMap(_.as[Map[String, Map[String, Map[String, TypePropertyDefinition]]]])
-      .tap {
-        case Left(ex) => logger.warn(ex)(s"Failed to parse typing: \'$jsonTyping\'")
-        case _ => ()
+      .valueOr {
+        case ex =>
+          throw new CdfSparkIllegalArgumentException(s"Error decoding typing parameter", ex)
       }
-      .toOption
 
   private def extractDataModelBasedCorePropertyRelation(
       parameters: Map[String, String],
