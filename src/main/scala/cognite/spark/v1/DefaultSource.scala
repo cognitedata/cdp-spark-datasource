@@ -202,8 +202,9 @@ class DefaultSource
       case FlexibleDataModelBaseRelation.name =>
         createFlexibleDataModelRelation(parameters, config, sqlContext)
       case BatchApiRelation.name =>
-        val beginRequestId = 
-           UUID.fromString(parameters.getOrElse("beginRequestId", sys.error("Begin reques id must be specified")))
+        val beginRequestId =
+          UUID.fromString(
+            parameters.getOrElse("beginRequestId", sys.error("Begin reques id must be specified")))
         val typing = parameters.get("typing").flatMap(tryParseTyping(_))
         new BatchApiRelation(config, beginRequestId, typing)(sqlContext)
       case _ => sys.error("Unknown resource type: " + resourceType)
@@ -579,15 +580,15 @@ object DefaultSource {
 
   }
 
-  private def tryParseTyping(jsonTyping: String): Option[Map[String, Map[String, Map[String, TypePropertyDefinition]]]] = {
+  private def tryParseTyping(
+      jsonTyping: String): Option[Map[String, Map[String, Map[String, TypePropertyDefinition]]]] =
     parse(jsonTyping)
       .flatMap(_.as[Map[String, Map[String, Map[String, TypePropertyDefinition]]]])
       .tap {
-          case Left(ex) => logger.warn(ex)(s"Failed to parse typing: \'$jsonTyping\'")
-          case _ => ()
+        case Left(ex) => logger.warn(ex)(s"Failed to parse typing: \'$jsonTyping\'")
+        case _ => ()
       }
       .toOption
-  }
 
   private def extractDataModelBasedCorePropertyRelation(
       parameters: Map[String, String],
