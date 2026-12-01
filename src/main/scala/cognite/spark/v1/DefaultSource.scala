@@ -201,11 +201,10 @@ class DefaultSource
       case FlexibleDataModelBaseRelation.name =>
         createFlexibleDataModelRelation(parameters, config, sqlContext)
       case BatchApiRelation.name =>
-        val beginRequestId =
-          UUID.fromString(
-            parameters.getOrElse("beginRequestId", sys.error("Begin reques id must be specified")))
+        val statusId =
+          UUID.fromString(parameters.getOrElse("statusId", sys.error("Status id must be specified")))
         val typing = parseTyping(parameters.getOrElse("typing", sys.error("Typing must be specified")))
-        new BatchApiRelation(config, beginRequestId, typing)(sqlContext)
+        new BatchApiRelation(config, statusId, typing)(sqlContext)
       case _ => sys.error("Unknown resource type: " + resourceType)
     }
   }
