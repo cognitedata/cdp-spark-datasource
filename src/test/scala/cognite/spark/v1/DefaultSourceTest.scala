@@ -3,6 +3,12 @@ package cognite.spark.v1
 import cats.effect.IO
 import com.cognite.sdk.scala.common.{BearerTokenAuth, OAuth2, TicketAuth}
 import com.cognite.sdk.scala.v1.{CogniteExternalId, CogniteInternalId}
+import com.cognite.sdk.scala.v1.fdm.common.properties.{
+  PrimitivePropType,
+  PropertyDefaultValue,
+  PropertyType
+}
+import com.cognite.sdk.scala.v1.fdm.instances.TypePropertyDefinition
 import org.scalatest.{Matchers, WordSpec}
 import sttp.client3.{SttpBackend, UriContext}
 import sttp.client3.asynchttpclient.cats.AsyncHttpClientCatsBackend
@@ -118,6 +124,87 @@ class DefaultSourceTest extends WordSpec with Matchers {
           CogniteExternalId("""{"key": 123}"""))
         DefaultSource.parseCogniteIds("""[123, "123", {"abc": 0} ]""") shouldBe List(
           CogniteExternalId("""[123, "123", {"abc": 0} ]"""))
+      }
+    }
+
+    "parseTyping" should {
+      "parse typing in dms format, ignoring unknown fields" in {
+        DefaultSource.parseTyping("""{
+            "my_view_space": {
+              "my_view_id": {
+                "prop1": {
+                  "immutable": false,
+                  "nullable": true,
+                  "autoIncrement": false,
+                  "defaultValue": "default",
+                  "description": "my string property",
+                  "name": "prop1",
+                  "constraintState": {
+                    "nullability": "current",
+                    "maxListSize": "current",
+                    "maxTextSize": "current"
+                  },
+                  "unknownNewField1": {
+                    "if dms adds new fields": "this shouldn't break"
+                  },
+                  "type": {
+                    "type": "text",
+                    "list": false,
+                    "maxListSize": 0,
+                    "maxTextSize": 0,
+                    "collation": "ucs_basic"
+                  }
+                },
+                "prop2": {
+                  "immutable": false,
+                  "nullable": true,
+                  "autoIncrement": false,
+                  "defaultValue": 0,
+                  "description": "my long property",
+                  "name": "prop2",
+                  "constraintState": {
+                    "nullability": "current",
+                    "maxListSize": "current",
+                    "maxTextSize": "current"
+                  },
+                  "type": {
+                    "type": "int64",
+                    "list": false,
+                    "maxListSize": 0
+                  }
+                }
+              }
+            }
+          }""") shouldBe Map(
+          "my_view_space" -> Map(
+            "my_view_id" -> Map(
+              "prop1" -> TypePropertyDefinition(
+                nullable = Some(true),
+                autoIncrement = Some(false),
+                defaultValue = Some(PropertyDefaultValue.String("default")),
+                description = Some("my string property"),
+                name = Some("prop1"),
+                `type` = PropertyType.TextProperty()
+              ),
+              "prop2" -> TypePropertyDefinition(
+                nullable = Some(true),
+                autoIncrement = Some(false),
+                defaultValue = Some(PropertyDefaultValue.Int64(0)),
+                description = Some("my long property"),
+                name = Some("prop2"),
+                `type` = PropertyType.PrimitiveProperty(PrimitivePropType.Int64)
+              ),
+            )
+          )
+        )
+      }
+      "throw if typing fails to decode" in {
+        assertThrows[CdfSparkIllegalArgumentException] {
+          DefaultSource.parseTyping("""{ not a valid json }}}""")
+        }
+        assertThrows[CdfSparkIllegalArgumentException] {
+          DefaultSource.parseTyping(""" { "a valid json": "but not the right format" } """)
+        }
       }
     }
   }
