@@ -578,13 +578,12 @@ object DefaultSource {
 
   }
 
-  private def parseTyping(
+  private[v1] def parseTyping(
       jsonTyping: String): Map[String, Map[String, Map[String, TypePropertyDefinition]]] =
     parse(jsonTyping)
       .flatMap(_.as[Map[String, Map[String, Map[String, TypePropertyDefinition]]]])
-      .valueOr {
-        case ex =>
-          throw new CdfSparkIllegalArgumentException(s"Error decoding typing parameter", ex)
+      .valueOr { ex =>
+        throw new CdfSparkIllegalArgumentException("Error decoding typing parameter", ex)
       }
 
   private def extractDataModelBasedCorePropertyRelation(
