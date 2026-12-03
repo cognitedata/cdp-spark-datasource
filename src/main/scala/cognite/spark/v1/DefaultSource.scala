@@ -13,6 +13,7 @@ import cognite.spark.v1.fdm.FlexibleDataModelRelationFactory.{
 }
 import com.cognite.sdk.scala.common.{BearerTokenAuth, OAuth2, TicketAuth}
 import com.cognite.sdk.scala.v1.fdm.common.Usage
+import com.cognite.sdk.scala.v1.fdm.instances.TypePropertyDefinition
 import com.cognite.sdk.scala.v1.fdm.views.ViewReference
 import com.cognite.sdk.scala.v1.{CogniteExternalId, CogniteId, CogniteInternalId}
 import fs2.Stream
@@ -27,6 +28,7 @@ import org.typelevel.ci.CIString
 import sttp.model.Uri
 
 import java.time.Instant
+import java.util.UUID
 import scala.reflect.classTag
 
 class DefaultSource
@@ -198,6 +200,11 @@ class DefaultSource
         new DataSetsRelation(config)(sqlContext)
       case FlexibleDataModelBaseRelation.name =>
         createFlexibleDataModelRelation(parameters, config, sqlContext)
+      case BatchApiRelation.name =>
+        val statusId =
+          UUID.fromString(parameters.getOrElse("statusId", sys.error("Status id must be specified")))
+        val typing = parseTyping(parameters.getOrElse("typing", sys.error("Typing must be specified")))
+        new BatchApiRelation(config, statusId, typing)(sqlContext)
       case _ => sys.error("Unknown resource type: " + resourceType)
     }
   }
@@ -570,6 +577,14 @@ object DefaultSource {
       .getOrElse(List(CogniteExternalId(jsonIds)))
 
   }
+
+  private[v1] def parseTyping(
+      jsonTyping: String): Map[String, Map[String, Map[String, TypePropertyDefinition]]] =
+    parse(jsonTyping)
+      .flatMap(_.as[Map[String, Map[String, Map[String, TypePropertyDefinition]]]])
+      .valueOr { ex =>
+        throw new CdfSparkIllegalArgumentException("Error decoding typing parameter", ex)
+      }
 
   private def extractDataModelBasedCorePropertyRelation(
       parameters: Map[String, String],

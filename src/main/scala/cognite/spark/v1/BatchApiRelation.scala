@@ -31,7 +31,7 @@ import scala.concurrent.duration._
 class BatchApiRelation(
     config: RelationConfig,
     statusId: UUID,
-    typing: Option[Map[String, Map[String, Map[String, TypePropertyDefinition]]]],
+    typing: Map[String, Map[String, Map[String, TypePropertyDefinition]]],
     pollInterval: FiniteDuration = BatchApiRelation.defaultPollInterval,
     maxPollDuration: FiniteDuration = BatchApiRelation.defaultMaxPollduration
 )(val sqlContext: SQLContext)
@@ -237,10 +237,10 @@ final case class ReadResponse(
 object ReadResponse {
   // Read responses carry no typing of their own; instance properties are decoded using the typing from begin.
   def decoder(
-      typing: Option[Map[String, Map[String, Map[String, TypePropertyDefinition]]]]
+      typing: Map[String, Map[String, Map[String, TypePropertyDefinition]]]
   ): Decoder[ReadResponse] = {
     implicit val instanceDecoder: Decoder[InstanceDefinition] =
-      InstanceDefinition.instancePropertyDefinitionBasedInstanceDecoder(typing)
+      InstanceDefinition.instancePropertyDefinitionBasedInstanceDecoder(Some(typing))
     Decoder.forProduct2("items", "nextReadCursor")(ReadResponse.apply)
   }
 }

@@ -5,7 +5,7 @@ import scala.xml.transform.{RewriteRule, RuleTransformer}
 
 val scala213 = "2.13.18"
 val supportedScalaVersions = List(scala213)
-val sparkVersion = "4.1.3"
+val sparkVersion = "3.3.4"
 val circeVersion = "0.14.9"
 val sttpVersion = "3.5.2"
 val natchezVersion = "0.3.1"
@@ -42,7 +42,7 @@ lazy val commonSettings = Seq(
   organization := "com.cognite.spark.datasource",
   organizationName := "Cognite",
   organizationHomepage := Some(url("https://cognite.com")),
-  version := "4.1." + patchVersion,
+  version := (if (sparkVersion.startsWith("3.")) "3.26." else "4.1.") + patchVersion,
   isSnapshot := patchVersion.endsWith("-SNAPSHOT"),
   crossScalaVersions := supportedScalaVersions,
   semanticdbEnabled := true,
