@@ -6,7 +6,6 @@ import com.cognite.sdk.scala.v1.GenericClient
 import com.cognite.sdk.scala.v1.fdm.instances.{InstanceDefinition, TypePropertyDefinition}
 import fs2.{Chunk, Stream}
 import io.circe.{Decoder, Encoder}
-import io.circe.generic.semiauto.deriveDecoder
 import natchez.Trace.Implicits.noop
 import org.apache.spark.TaskContext
 import org.apache.spark.datasource.MetricsSource
@@ -128,7 +127,6 @@ class BatchApiRelation(
 
   implicit val instanceDecoder: Decoder[InstanceDefinition] =
     InstanceDefinition.instancePropertyDefinitionBasedInstanceDecoder(Some(typing))
-  implicit val readResponseDecoder: Decoder[ItemsWithCursor[InstanceDefinition]] = deriveDecoder
   private def readPage(
       client: GenericClient[IO],
       cursor: String): IO[ItemsWithCursor[InstanceDefinition]] = {
