@@ -125,7 +125,8 @@ class BatchApiRelation(
         readPage(client, cursor).map(page => Some((Chunk.from(page.items), page.nextCursor)))
     }
 
-  implicit val instanceDecoder: Decoder[InstanceDefinition] =
+  @transient
+  implicit lazy private val instanceDecoder: Decoder[InstanceDefinition] =
     InstanceDefinition.instancePropertyDefinitionBasedInstanceDecoder(Some(typing))
   private def readPage(
       client: GenericClient[IO],
