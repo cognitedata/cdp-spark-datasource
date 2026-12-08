@@ -100,7 +100,7 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
     val requests = new ConcurrentLinkedQueue[RecordedRequest]()
     private val polls = new AtomicInteger(0)
 
-    private def readCursorOf(body: String): String =
+    private def cursorOf(body: String): String =
       io.circe.parser
         .parse(body)
         .flatMap(_.hcursor.get[String]("cursor"))
@@ -122,10 +122,10 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
           case Seq("poll", _) =>
             IO(Response.ok(pollResponses(math.min(polls.getAndIncrement(), pollResponses.size - 1))))
           case Seq("cursors", _) =>
-            IO(Response.ok(s"""{"readCursors":[${readCursors.map(c => s""""$c"""").mkString(",")}]}"""))
+            IO(Response.ok(s"""{"cursors":[${readCursors.map(c => s""""$c"""").mkString(",")}]}"""))
           case Seq("read") =>
             pages
-              .get(readCursorOf(body))
+              .get(cursorOf(body))
               .map { response =>
                 IO.sleep(pageResponseDelay).as(Response.ok(response))
               }

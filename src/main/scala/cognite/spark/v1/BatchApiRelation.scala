@@ -58,7 +58,7 @@ class BatchApiRelation(
   private[v1] def getStreams(client: GenericClient[IO]): Seq[Stream[IO, InstanceDefinition]] =
     Seq(
       pollUntilReady(client)
-        .evalMap(fetchReadCursors(client, _))
+        .evalMap(fetchCursors(client, _))
         .flatMap(cursors => Stream.emits(cursors).flatMap(readAll(client, _))))
 
   // HACK: RESOURCE_TYPE is sealed in the SDK, so tag with a plain string: the metrics backend only calls toString on it.
@@ -110,11 +110,11 @@ class BatchApiRelation(
       }
     )
 
-  private def fetchReadCursors(client: GenericClient[IO], readyId: UUID): IO[Seq[String]] = {
+  private def fetchCursors(client: GenericClient[IO], readyId: UUID): IO[Seq[String]] = {
     val session = requestSession(client)
-    session.get[Seq[String], ReadCursorsResponse](
+    session.get[Seq[String], CursorsResponse](
       uri"${session.baseUrl}/models/swamp/cursors/$readyId",
-      _.readCursors
+      _.cursors
     )
   }
 
@@ -220,11 +220,11 @@ object PollResponse {
   }
 }
 
-final case class ReadCursorsResponse(readCursors: Seq[String])
+final case class CursorsResponse(cursors: Seq[String])
 
-object ReadCursorsResponse {
-  implicit val decoder: Decoder[ReadCursorsResponse] =
-    Decoder.forProduct1("readCursors")(ReadCursorsResponse.apply)
+object CursorsResponse {
+  implicit val decoder: Decoder[CursorsResponse] =
+    Decoder.forProduct1("cursors")(CursorsResponse.apply)
 }
 
 final case class ReadRequest(cursor: String)
