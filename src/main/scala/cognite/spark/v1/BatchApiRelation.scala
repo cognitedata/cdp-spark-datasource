@@ -1,10 +1,12 @@
 package cognite.spark.v1
 
 import cats.effect.IO
+import com.cognite.sdk.scala.common.ItemsWithCursor
 import com.cognite.sdk.scala.v1.GenericClient
 import com.cognite.sdk.scala.v1.fdm.instances.{InstanceDefinition, TypePropertyDefinition}
 import fs2.{Chunk, Stream}
 import io.circe.{Decoder, Encoder}
+import io.circe.generic.semiauto.deriveDecoder
 import natchez.Trace.Implicits.noop
 import org.apache.spark.TaskContext
 import org.apache.spark.datasource.MetricsSource
@@ -117,18 +119,22 @@ class BatchApiRelation(
     )
   }
 
-  private def readAll(client: GenericClient[IO], readCursor: String): Stream[IO, InstanceDefinition] =
-    Stream.unfoldChunkEval[IO, Option[String], InstanceDefinition](Some(readCursor)) {
+  private def readAll(client: GenericClient[IO], nextCursor: String): Stream[IO, InstanceDefinition] =
+    Stream.unfoldChunkEval[IO, Option[String], InstanceDefinition](Some(nextCursor)) {
       case None => IO.pure(None)
       case Some(cursor) =>
-        readPage(client, cursor).map(page => Some((Chunk.from(page.items), page.nextReadCursor)))
+        readPage(client, cursor).map(page => Some((Chunk.from(page.items), page.nextCursor)))
     }
 
-  private def readPage(client: GenericClient[IO], readCursor: String): IO[ReadResponse] = {
-    implicit val readResponseDecoder: Decoder[ReadResponse] = ReadResponse.decoder(typing)
+  implicit val instanceDecoder: Decoder[InstanceDefinition] =
+    InstanceDefinition.instancePropertyDefinitionBasedInstanceDecoder(Some(typing))
+  implicit val readResponseDecoder: Decoder[ItemsWithCursor[InstanceDefinition]] = deriveDecoder
+  private def readPage(
+      client: GenericClient[IO],
+      cursor: String): IO[ItemsWithCursor[InstanceDefinition]] = {
     val session = requestSession(client)
-    session.post[ReadResponse, ReadResponse, ReadRequest](
-      ReadRequest(readCursor),
+    session.post[ItemsWithCursor[InstanceDefinition], ItemsWithCursor[InstanceDefinition], ReadRequest](
+      ReadRequest(cursor),
       uri"${session.baseUrl}/models/swamp/read",
       identity
     )
@@ -223,24 +229,8 @@ object ReadCursorsResponse {
     Decoder.forProduct1("readCursors")(ReadCursorsResponse.apply)
 }
 
-final case class ReadRequest(readCursor: String)
+final case class ReadRequest(cursor: String)
 
 object ReadRequest {
-  implicit val encoder: Encoder[ReadRequest] = Encoder.forProduct1("readCursor")(_.readCursor)
-}
-
-final case class ReadResponse(
-    items: Seq[InstanceDefinition],
-    nextReadCursor: Option[String]
-)
-
-object ReadResponse {
-  // Read responses carry no typing of their own; instance properties are decoded using the typing from begin.
-  def decoder(
-      typing: Map[String, Map[String, Map[String, TypePropertyDefinition]]]
-  ): Decoder[ReadResponse] = {
-    implicit val instanceDecoder: Decoder[InstanceDefinition] =
-      InstanceDefinition.instancePropertyDefinitionBasedInstanceDecoder(Some(typing))
-    Decoder.forProduct2("items", "nextReadCursor")(ReadResponse.apply)
-  }
+  implicit val encoder: Encoder[ReadRequest] = Encoder.forProduct1("cursor")(_.cursor)
 }
