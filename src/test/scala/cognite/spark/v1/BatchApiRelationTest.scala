@@ -81,7 +81,7 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
 
   private def page(externalIds: Seq[String], next: Option[String]): String =
     s"""{"items":[${externalIds.map(node).mkString(",")}]${next
-      .map(c => s""","nextReadCursor":"$c"""")
+      .map(c => s""","nextCursor":"$c"""")
       .getOrElse("")}}"""
 
   private val pollPending = """{"status":"pending"}"""
@@ -100,10 +100,10 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
     val requests = new ConcurrentLinkedQueue[RecordedRequest]()
     private val polls = new AtomicInteger(0)
 
-    private def readCursorOf(body: String): String =
+    private def cursorOf(body: String): String =
       io.circe.parser
         .parse(body)
-        .flatMap(_.hcursor.get[String]("readCursor"))
+        .flatMap(_.hcursor.get[String]("cursor"))
         .getOrElse("")
 
     val backend: SttpBackendStub[IO, Any] =
@@ -122,10 +122,10 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
           case Seq("poll", _) =>
             IO(Response.ok(pollResponses(math.min(polls.getAndIncrement(), pollResponses.size - 1))))
           case Seq("cursors", _) =>
-            IO(Response.ok(s"""{"readCursors":[${readCursors.map(c => s""""$c"""").mkString(",")}]}"""))
+            IO(Response.ok(s"""{"cursors":[${readCursors.map(c => s""""$c"""").mkString(",")}]}"""))
           case Seq("read") =>
             pages
-              .get(readCursorOf(body))
+              .get(cursorOf(body))
               .map { response =>
                 IO.sleep(pageResponseDelay).as(Response.ok(response))
               }
@@ -150,8 +150,7 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
       config: RelationConfig,
       pollInterval: FiniteDuration = 1.millisecond,
       maxPollDuration: FiniteDuration = 1.second) =
-    new BatchApiRelation(config, statusId, Map.empty, pollInterval, maxPollDuration)(
-      spark.sqlContext)
+    new BatchApiRelation(config, statusId, Map.empty, pollInterval, maxPollDuration)(spark.sqlContext)
 
   private def readAll(relation: BatchApiRelation, api: FakeBatchApi): List[String] = {
     val streams = relation.getStreams(clientFor(api.backend))
@@ -159,7 +158,7 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
     streams.head.compile.toList.unsafeRunSync().map(_.externalId)
   }
 
-  it should "follow nextReadCursor until it is absent" in {
+  it should "follow nextCursor until it is absent" in {
     val api = new FakeBatchApi(
       pollResponses = Seq(pollReady),
       readCursors = Seq("c1"),
@@ -174,8 +173,8 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
     api.recorded.map(r => (r.method, r.path, r.body)) shouldBe List(
       ("GET", basePath :+ "poll" :+ statusId.toString, ""),
       ("GET", basePath :+ "cursors" :+ readyId.toString, ""),
-      ("POST", basePath :+ "read", """{"readCursor":"c1"}"""),
-      ("POST", basePath :+ "read", """{"readCursor":"c2"}""")
+      ("POST", basePath :+ "read", """{"cursor":"c1"}"""),
+      ("POST", basePath :+ "read", """{"cursor":"c2"}""")
     )
   }
 
@@ -253,7 +252,7 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
       ),
       pageResponseDelay = 100.millisecond
     )
-    
+
     readAll(relation(config(), pollInterval = 900.millisecond), api) shouldBe List("a", "b", "c")
   }
 

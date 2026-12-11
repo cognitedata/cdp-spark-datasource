@@ -1,6 +1,7 @@
 package cognite.spark.v1
 
 import cats.effect.IO
+import com.cognite.sdk.scala.common.ItemsWithCursor
 import com.cognite.sdk.scala.v1.GenericClient
 import com.cognite.sdk.scala.v1.fdm.instances.{InstanceDefinition, TypePropertyDefinition}
 import fs2.{Chunk, Stream}
@@ -57,7 +58,7 @@ class BatchApiRelation(
   private[v1] def getStreams(client: GenericClient[IO]): Seq[Stream[IO, InstanceDefinition]] =
     Seq(
       pollUntilReady(client)
-        .evalMap(fetchReadCursors(client, _))
+        .evalMap(fetchCursors(client, _))
         .flatMap(cursors => Stream.emits(cursors).flatMap(readAll(client, _))))
 
   // HACK: RESOURCE_TYPE is sealed in the SDK, so tag with a plain string: the metrics backend only calls toString on it.
@@ -109,26 +110,30 @@ class BatchApiRelation(
       }
     )
 
-  private def fetchReadCursors(client: GenericClient[IO], readyId: UUID): IO[Seq[String]] = {
+  private def fetchCursors(client: GenericClient[IO], readyId: UUID): IO[Seq[String]] = {
     val session = requestSession(client)
-    session.get[Seq[String], ReadCursorsResponse](
+    session.get[Seq[String], CursorsResponse](
       uri"${session.baseUrl}/models/swamp/cursors/$readyId",
-      _.readCursors
+      _.cursors
     )
   }
 
-  private def readAll(client: GenericClient[IO], readCursor: String): Stream[IO, InstanceDefinition] =
-    Stream.unfoldChunkEval[IO, Option[String], InstanceDefinition](Some(readCursor)) {
+  private def readAll(client: GenericClient[IO], startCursor: String): Stream[IO, InstanceDefinition] =
+    Stream.unfoldChunkEval[IO, Option[String], InstanceDefinition](Some(startCursor)) {
       case None => IO.pure(None)
       case Some(cursor) =>
-        readPage(client, cursor).map(page => Some((Chunk.from(page.items), page.nextReadCursor)))
+        readPage(client, cursor).map(page => Some((Chunk.from(page.items), page.nextCursor)))
     }
 
-  private def readPage(client: GenericClient[IO], readCursor: String): IO[ReadResponse] = {
-    implicit val readResponseDecoder: Decoder[ReadResponse] = ReadResponse.decoder(typing)
+  @transient
+  implicit lazy private val instanceDecoder: Decoder[InstanceDefinition] =
+    InstanceDefinition.instancePropertyDefinitionBasedInstanceDecoder(Some(typing))
+  private def readPage(
+      client: GenericClient[IO],
+      cursor: String): IO[ItemsWithCursor[InstanceDefinition]] = {
     val session = requestSession(client)
-    session.post[ReadResponse, ReadResponse, ReadRequest](
-      ReadRequest(readCursor),
+    session.post[ItemsWithCursor[InstanceDefinition], ItemsWithCursor[InstanceDefinition], ReadRequest](
+      ReadRequest(cursor),
       uri"${session.baseUrl}/models/swamp/read",
       identity
     )
@@ -216,31 +221,15 @@ object PollResponse {
   }
 }
 
-final case class ReadCursorsResponse(readCursors: Seq[String])
+final case class CursorsResponse(cursors: Seq[String])
 
-object ReadCursorsResponse {
-  implicit val decoder: Decoder[ReadCursorsResponse] =
-    Decoder.forProduct1("readCursors")(ReadCursorsResponse.apply)
+object CursorsResponse {
+  implicit val decoder: Decoder[CursorsResponse] =
+    Decoder.forProduct1("cursors")(CursorsResponse.apply)
 }
 
-final case class ReadRequest(readCursor: String)
+final case class ReadRequest(cursor: String)
 
 object ReadRequest {
-  implicit val encoder: Encoder[ReadRequest] = Encoder.forProduct1("readCursor")(_.readCursor)
-}
-
-final case class ReadResponse(
-    items: Seq[InstanceDefinition],
-    nextReadCursor: Option[String]
-)
-
-object ReadResponse {
-  // Read responses carry no typing of their own; instance properties are decoded using the typing from begin.
-  def decoder(
-      typing: Map[String, Map[String, Map[String, TypePropertyDefinition]]]
-  ): Decoder[ReadResponse] = {
-    implicit val instanceDecoder: Decoder[InstanceDefinition] =
-      InstanceDefinition.instancePropertyDefinitionBasedInstanceDecoder(Some(typing))
-    Decoder.forProduct2("items", "nextReadCursor")(ReadResponse.apply)
-  }
+  implicit val encoder: Encoder[ReadRequest] = Encoder.forProduct1("cursor")(_.cursor)
 }
