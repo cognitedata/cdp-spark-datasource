@@ -118,8 +118,8 @@ class BatchApiRelation(
     )
   }
 
-  private def readAll(client: GenericClient[IO], nextCursor: String): Stream[IO, InstanceDefinition] =
-    Stream.unfoldChunkEval[IO, Option[String], InstanceDefinition](Some(nextCursor)) {
+  private def readAll(client: GenericClient[IO], startCursor: String): Stream[IO, InstanceDefinition] =
+    Stream.unfoldChunkEval[IO, Option[String], InstanceDefinition](Some(startCursor)) {
       case None => IO.pure(None)
       case Some(cursor) =>
         readPage(client, cursor).map(page => Some((Chunk.from(page.items), page.nextCursor)))
