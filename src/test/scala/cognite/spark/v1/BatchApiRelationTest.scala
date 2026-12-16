@@ -20,6 +20,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import scala.concurrent.duration._
 import scala.jdk.CollectionConverters._
+import com.cognite.sdk.scala.v1.fdm.common.Usage
 
 object BatchApiRelationTest {
   final case class RecordedRequest(
@@ -150,7 +151,8 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
       config: RelationConfig,
       pollInterval: FiniteDuration = 1.millisecond,
       maxPollDuration: FiniteDuration = 1.second) =
-    new BatchApiRelation(config, statusId, Map.empty, pollInterval, maxPollDuration)(spark.sqlContext)
+    new BatchApiRelation(config, statusId, Usage.Node, Map.empty, pollInterval, maxPollDuration)(
+      spark.sqlContext)
 
   private def readAll(relation: BatchApiRelation, api: FakeBatchApi): List[String] = {
     val streams = relation.getStreams(clientFor(api.backend))

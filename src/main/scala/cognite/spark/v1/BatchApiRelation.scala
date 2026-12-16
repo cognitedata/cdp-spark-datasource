@@ -1,8 +1,11 @@
 package cognite.spark.v1
 
 import cats.effect.IO
+import cognite.spark.v1.fdm.FlexibleDataModelRelationUtils
 import com.cognite.sdk.scala.common.ItemsWithCursor
 import com.cognite.sdk.scala.v1.GenericClient
+import com.cognite.sdk.scala.v1.fdm.common.Usage
+import com.cognite.sdk.scala.v1.fdm.common.properties.PropertyDefinition.ViewCorePropertyDefinition
 import com.cognite.sdk.scala.v1.fdm.instances.{InstanceDefinition, TypePropertyDefinition}
 import fs2.{Chunk, Stream}
 import io.circe.{Decoder, Encoder}
@@ -11,7 +14,7 @@ import org.apache.spark.TaskContext
 import org.apache.spark.datasource.MetricsSource
 import org.apache.spark.rdd.RDD
 import org.apache.spark.sql.sources.PrunedScan
-import org.apache.spark.sql.types.{DataTypes, StructType}
+import org.apache.spark.sql.types.StructType
 import org.apache.spark.sql.{Row, SQLContext}
 import org.log4s.getLogger
 import sttp.client3._
@@ -32,21 +35,36 @@ import scala.concurrent.duration._
 class BatchApiRelation(
     config: RelationConfig,
     statusId: UUID,
+    usage: Usage,
     typing: Map[String, Map[String, Map[String, TypePropertyDefinition]]],
     pollInterval: FiniteDuration = BatchApiRelation.defaultPollInterval,
     maxPollDuration: FiniteDuration = BatchApiRelation.defaultMaxPollduration
 )(val sqlContext: SQLContext)
     extends CdfRelation(config, BatchApiRelation.name)
-    with PrunedScan {
+    with PrunedScan
+    with FlexibleDataModelRelationUtils {
   @transient private lazy val logger = getLogger
 
-  override def schema: StructType = BatchApiRelation.schema
+  override def schema: StructType =
+    deriveViewPropertySchemaWithUsageSpecificAttributes(
+      usage,
+      typing.head._2.head._2.view.mapValues { typeProperty =>
+        ViewCorePropertyDefinition(
+          nullable = typeProperty.nullable,
+          autoIncrement = typeProperty.autoIncrement,
+          defaultValue = typeProperty.defaultValue,
+          description = typeProperty.description,
+          name = typeProperty.name,
+          `type` = typeProperty.`type`
+        )
+      }.toMap
+    )
 
   override def buildScan(requiredColumns: Array[String]): RDD[Row] =
     SdkV1Rdd[InstanceDefinition, (String, String)](
       sqlContext.sparkContext,
       config,
-      (instance: InstanceDefinition, _) => toRow(instance, requiredColumns),
+      (instance: InstanceDefinition, _) => toRow(toProjectedInstance(instance, None, requiredColumns)),
       instance => (instance.space, instance.externalId),
       getStreams,
       // the batch API hands out disjoint cursors, so there is nothing to deduplicate
@@ -138,23 +156,6 @@ class BatchApiRelation(
       identity
     )
   }
-
-  private def toRow(instance: InstanceDefinition, requiredColumns: Array[String]): Row = {
-    if (config.collectMetrics) {
-      itemsRead.inc()
-    }
-    val values = Map[String, Any](
-      "instanceType" -> instance.instanceType.productPrefix.toLowerCase,
-      "space" -> instance.space,
-      "externalId" -> instance.externalId,
-      "version" -> instance.version.orNull,
-      "createdTime" -> instance.createdTime,
-      "lastUpdatedTime" -> instance.lastUpdatedTime,
-      "deletedTime" -> instance.deletedTime.orNull
-    )
-    val columns = if (requiredColumns.isEmpty) schema.fieldNames else requiredColumns
-    Row.fromSeq(columns.toSeq.map(values))
-  }
 }
 
 object BatchApiRelation extends NamedRelation {
@@ -165,17 +166,6 @@ object BatchApiRelation extends NamedRelation {
 
   private val defaultPollInterval = 15.seconds
   private val defaultMaxPollduration = 2.hour
-
-  val schema: StructType = DataTypes.createStructType(
-    Array(
-      DataTypes.createStructField("instanceType", DataTypes.StringType, false),
-      DataTypes.createStructField("space", DataTypes.StringType, false),
-      DataTypes.createStructField("externalId", DataTypes.StringType, false),
-      DataTypes.createStructField("version", DataTypes.LongType, true),
-      DataTypes.createStructField("createdTime", DataTypes.LongType, false),
-      DataTypes.createStructField("lastUpdatedTime", DataTypes.LongType, false),
-      DataTypes.createStructField("deletedTime", DataTypes.LongType, true)
-    ))
 }
 
 sealed trait SyncStatus { def value: String }
