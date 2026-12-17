@@ -5,11 +5,13 @@ import cats.effect.unsafe.implicits.global
 import com.cognite.sdk.scala.common.BearerTokenAuth
 import com.cognite.sdk.scala.v1.GenericClient
 import com.cognite.sdk.scala.v1.fdm.instances.{InstancePropertyValue, TypePropertyDefinition}
+import com.cognite.sdk.scala.v1.fdm.common.Usage
 import com.cognite.sdk.scala.v1.fdm.common.properties.{PrimitivePropType, PropertyType}
 import natchez.Kernel
 import natchez.Trace.Implicits.noop
 import org.apache.spark.datasource.MetricsSource
 import org.apache.spark.sql.SparkSession
+import org.apache.spark.sql.types.{LongType, StringType, StructField}
 import org.scalatest.{FlatSpec, Matchers}
 import sttp.client3.impl.cats.implicits.asyncMonadError
 import sttp.client3.testing.SttpBackendStub
@@ -22,7 +24,6 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import scala.concurrent.duration._
 import scala.jdk.CollectionConverters._
-import com.cognite.sdk.scala.v1.fdm.common.Usage
 
 object BatchApiRelationTest {
   final case class RecordedRequest(
@@ -157,7 +158,7 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
       "my_space" -> Map(
         "my_view" -> Map(
           "int_prop" -> TypePropertyDefinition(
-            Some(false),
+            Some(true),
             Some(false),
             None,
             None,
@@ -167,7 +168,7 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
             )
           ),
           "string_prop" -> TypePropertyDefinition(
-            Some(false),
+            Some(true),
             Some(false),
             None,
             None,
@@ -195,6 +196,12 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
       )
     }
     nodes.map(_.externalId)
+  }
+
+  it should "expose instance properties as relation columns" in {
+    val rel = relation(config())
+    rel.schema should contain(StructField("int_prop", LongType, nullable = true))
+    rel.schema should contain(StructField("string_prop", StringType, nullable = true))
   }
 
   it should "follow nextCursor until it is absent" in {
