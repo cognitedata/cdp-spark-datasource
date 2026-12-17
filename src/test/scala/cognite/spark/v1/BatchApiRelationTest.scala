@@ -4,6 +4,8 @@ import cats.effect.IO
 import cats.effect.unsafe.implicits.global
 import com.cognite.sdk.scala.common.BearerTokenAuth
 import com.cognite.sdk.scala.v1.GenericClient
+import com.cognite.sdk.scala.v1.fdm.instances.{InstancePropertyValue, TypePropertyDefinition}
+import com.cognite.sdk.scala.v1.fdm.common.properties.{PrimitivePropType, PropertyType}
 import natchez.Kernel
 import natchez.Trace.Implicits.noop
 import org.apache.spark.datasource.MetricsSource
@@ -78,7 +80,7 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
     )
 
   private def node(externalId: String): String =
-    s"""{"instanceType":"node","space":"space","externalId":"$externalId","version":1,"createdTime":1,"lastUpdatedTime":2,"properties":{}}"""
+    s"""{"instanceType":"node","space":"space","externalId":"$externalId","version":1,"createdTime":1,"lastUpdatedTime":2,"properties":{"my_space":{"my_view":{"int_prop": 123,"string_prop":"text"}}}}"""
 
   private def page(externalIds: Seq[String], next: Option[String]): String =
     s"""{"items":[${externalIds.map(node).mkString(",")}]${next
@@ -150,14 +152,49 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
   private def relation(
       config: RelationConfig,
       pollInterval: FiniteDuration = 1.millisecond,
-      maxPollDuration: FiniteDuration = 1.second) =
-    new BatchApiRelation(config, statusId, Usage.Node, Map.empty, pollInterval, maxPollDuration)(
+      maxPollDuration: FiniteDuration = 1.second) = {
+    val typing = Map(
+      "my_space" -> Map(
+        "my_view" -> Map(
+          "int_prop" -> TypePropertyDefinition(
+            Some(false),
+            Some(false),
+            None,
+            None,
+            Some("int_prop"),
+            PropertyType.PrimitiveProperty(
+              PrimitivePropType.Int64
+            )
+          ),
+          "string_prop" -> TypePropertyDefinition(
+            Some(false),
+            Some(false),
+            None,
+            None,
+            Some("string_prop"),
+            PropertyType.TextProperty())
+        )
+      )
+    )
+    new BatchApiRelation(config, statusId, Usage.Node, typing, pollInterval, maxPollDuration)(
       spark.sqlContext)
+  }
 
   private def readAll(relation: BatchApiRelation, api: FakeBatchApi): List[String] = {
     val streams = relation.getStreams(clientFor(api.backend))
     (streams should have).size(1)
-    streams.head.compile.toList.unsafeRunSync().map(_.externalId)
+    val nodes = streams.head.compile.toList.unsafeRunSync()
+    nodes.foreach {
+      _.properties shouldBe Some(
+        Map(
+          "my_space" -> Map(
+            "my_view" -> Map(
+              "int_prop" -> InstancePropertyValue.Int64(123),
+              "string_prop" -> InstancePropertyValue.String("text")
+            )))
+      )
+    }
+    nodes.map(_.externalId)
   }
 
   it should "follow nextCursor until it is absent" in {
