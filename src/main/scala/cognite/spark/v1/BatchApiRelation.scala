@@ -29,6 +29,7 @@ import scala.concurrent.duration._
   *
   * @param config common relation configs
   * @param statusId id of the batch, returned when it was begun
+  * @param usage Whether the relation is to be used for nodes or edges
   * @param typing property typing returned when the batch was begun; needed to decode instance properties
   * @param sqlContext sql context
   */
