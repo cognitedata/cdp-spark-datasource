@@ -45,27 +45,26 @@ class BatchApiRelation(
     with FlexibleDataModelRelationUtils {
   @transient private lazy val logger = getLogger
 
-  override lazy val schema: StructType = {
-    val viewProperties = for {
+  override val schema: StructType = {
+    val viewProperties = (for {
       inSpace <- typing.values.headOption
       viewProps <- inSpace.values.headOption
-    } yield viewProps
+    } yield viewProps).getOrElse(
+      throw new CdfSparkIllegalArgumentException(
+        "typing must contain a single space and a single view inside that space")
+    )
     deriveViewPropertySchemaWithUsageSpecificAttributes(
       usage,
-      viewProperties
-        .getOrElse(Map.empty)
-        .view
-        .mapValues { typeProperty =>
-          ViewCorePropertyDefinition(
-            nullable = typeProperty.nullable,
-            autoIncrement = typeProperty.autoIncrement,
-            defaultValue = typeProperty.defaultValue,
-            description = typeProperty.description,
-            name = typeProperty.name,
-            `type` = typeProperty.`type`
-          )
-        }
-        .toMap
+      viewProperties.view.mapValues { typeProperty =>
+        ViewCorePropertyDefinition(
+          nullable = typeProperty.nullable,
+          autoIncrement = typeProperty.autoIncrement,
+          defaultValue = typeProperty.defaultValue,
+          description = typeProperty.description,
+          name = typeProperty.name,
+          `type` = typeProperty.`type`
+        )
+      }.toMap
     )
   }
 
