@@ -70,7 +70,7 @@ trait FlexibleDataModelRelationUtils {
     })
   }
 
-  protected def toProjectedInstance(
+  protected[spark] def toProjectedInstance(
       i: InstanceDefinition,
       cursor: Option[String],
       selectedInstanceProps: Array[String]): ProjectedFlexibleDataModelInstance = {
