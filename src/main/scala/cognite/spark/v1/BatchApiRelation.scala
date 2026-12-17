@@ -45,20 +45,29 @@ class BatchApiRelation(
     with FlexibleDataModelRelationUtils {
   @transient private lazy val logger = getLogger
 
-  override def schema: StructType =
+  override def schema: StructType = {
+    val viewProperties = for {
+      inSpace <- typing.values.headOption
+      viewProps <- inSpace.values.headOption
+    } yield viewProps
     deriveViewPropertySchemaWithUsageSpecificAttributes(
       usage,
-      typing.head._2.head._2.view.mapValues { typeProperty =>
-        ViewCorePropertyDefinition(
-          nullable = typeProperty.nullable,
-          autoIncrement = typeProperty.autoIncrement,
-          defaultValue = typeProperty.defaultValue,
-          description = typeProperty.description,
-          name = typeProperty.name,
-          `type` = typeProperty.`type`
-        )
-      }.toMap
+      viewProperties
+        .getOrElse(Map.empty)
+        .view
+        .mapValues { typeProperty =>
+          ViewCorePropertyDefinition(
+            nullable = typeProperty.nullable,
+            autoIncrement = typeProperty.autoIncrement,
+            defaultValue = typeProperty.defaultValue,
+            description = typeProperty.description,
+            name = typeProperty.name,
+            `type` = typeProperty.`type`
+          )
+        }
+        .toMap
     )
+  }
 
   override def buildScan(requiredColumns: Array[String]): RDD[Row] =
     SdkV1Rdd[InstanceDefinition, (String, String)](
