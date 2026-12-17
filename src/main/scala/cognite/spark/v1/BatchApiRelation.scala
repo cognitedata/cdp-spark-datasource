@@ -46,10 +46,14 @@ class BatchApiRelation(
     with FlexibleDataModelRelationUtils {
   @transient private lazy val logger = getLogger
 
+  private def uniqueOption[T](seq: Seq[T]): Option[T] = seq match {
+    case Seq(unique) => Some(unique)
+    case _ => None
+  }
   override val schema: StructType = {
     val viewProperties = (for {
-      inSpace <- typing.values.headOption
-      viewProps <- inSpace.values.headOption
+      inSpace <- uniqueOption(typing.values.toSeq)
+      viewProps <- uniqueOption(inSpace.values.toSeq)
     } yield viewProps).getOrElse(
       throw new CdfSparkIllegalArgumentException(
         "typing must contain a single space and a single view inside that space")
