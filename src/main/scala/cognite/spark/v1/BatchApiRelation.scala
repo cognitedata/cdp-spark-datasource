@@ -45,7 +45,7 @@ class BatchApiRelation(
     with FlexibleDataModelRelationUtils {
   @transient private lazy val logger = getLogger
 
-  override def schema: StructType = {
+  override lazy val schema: StructType = {
     val viewProperties = for {
       inSpace <- typing.values.headOption
       viewProps <- inSpace.values.headOption
