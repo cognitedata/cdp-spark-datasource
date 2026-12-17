@@ -13,7 +13,7 @@ trait NamedRelation {
   val name: String
 }
 
-abstract class CdfRelation(config: RelationConfig, shortNameStr: String)
+abstract class CdfRelation(protected val config: RelationConfig, shortNameStr: String)
     extends BaseRelation
     with Serializable
     with NamedRelation {
