@@ -168,7 +168,7 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
             )
           ),
           "string_prop" -> TypePropertyDefinition(
-            Some(true),
+            Some(false),
             Some(false),
             None,
             None,
@@ -201,7 +201,7 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
   it should "expose instance properties as relation columns" in {
     val rel = relation(config())
     rel.schema should contain(StructField("int_prop", LongType, nullable = true))
-    rel.schema should contain(StructField("string_prop", StringType, nullable = true))
+    rel.schema should contain(StructField("string_prop", StringType, nullable = false))
   }
 
   it should "follow nextCursor until it is absent" in {
