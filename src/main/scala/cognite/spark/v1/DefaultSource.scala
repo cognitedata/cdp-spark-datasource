@@ -203,8 +203,15 @@ class DefaultSource
       case BatchApiRelation.name =>
         val statusId =
           UUID.fromString(parameters.getOrElse("statusId", sys.error("Status id must be specified")))
+        val usage = parameters
+          .get("instanceType")
+          .collect {
+            case t if t.equalsIgnoreCase("edge") => Usage.Edge
+            case t if t.equalsIgnoreCase("node") => Usage.Node
+          }
+          .getOrElse(sys.error("Instance type must be specified and be 'edge' or 'node'"))
         val typing = parseTyping(parameters.getOrElse("typing", sys.error("Typing must be specified")))
-        new BatchApiRelation(config, statusId, typing)(sqlContext)
+        new BatchApiRelation(config, statusId, usage, typing)(sqlContext)
       case _ => sys.error("Unknown resource type: " + resourceType)
     }
   }

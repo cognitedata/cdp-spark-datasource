@@ -4,10 +4,14 @@ import cats.effect.IO
 import cats.effect.unsafe.implicits.global
 import com.cognite.sdk.scala.common.BearerTokenAuth
 import com.cognite.sdk.scala.v1.GenericClient
+import com.cognite.sdk.scala.v1.fdm.instances.{InstanceDefinition, TypePropertyDefinition}
+import com.cognite.sdk.scala.v1.fdm.common.Usage
+import com.cognite.sdk.scala.v1.fdm.common.properties.{PrimitivePropType, PropertyType}
 import natchez.Kernel
 import natchez.Trace.Implicits.noop
 import org.apache.spark.datasource.MetricsSource
 import org.apache.spark.sql.SparkSession
+import org.apache.spark.sql.types.{LongType, StringType, StructField}
 import org.scalatest.{FlatSpec, Matchers}
 import sttp.client3.impl.cats.implicits.asyncMonadError
 import sttp.client3.testing.SttpBackendStub
@@ -77,7 +81,7 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
     )
 
   private def node(externalId: String): String =
-    s"""{"instanceType":"node","space":"space","externalId":"$externalId","version":1,"createdTime":1,"lastUpdatedTime":2,"properties":{}}"""
+    s"""{"instanceType":"node","space":"space","externalId":"$externalId","version":1,"createdTime":1,"lastUpdatedTime":2,"properties":{"my_space":{"my_view":{"int_prop": 123,"string_prop":"text"}}}}"""
 
   private def page(externalIds: Seq[String], next: Option[String]): String =
     s"""{"items":[${externalIds.map(node).mkString(",")}]${next
@@ -149,13 +153,70 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
   private def relation(
       config: RelationConfig,
       pollInterval: FiniteDuration = 1.millisecond,
-      maxPollDuration: FiniteDuration = 1.second) =
-    new BatchApiRelation(config, statusId, Map.empty, pollInterval, maxPollDuration)(spark.sqlContext)
+      maxPollDuration: FiniteDuration = 1.second) = {
+    val typing = Map(
+      "my_space" -> Map(
+        "my_view" -> Map(
+          "int_prop" -> TypePropertyDefinition(
+            Some(true),
+            Some(false),
+            None,
+            None,
+            Some("int_prop"),
+            PropertyType.PrimitiveProperty(
+              PrimitivePropType.Int64
+            )
+          ),
+          "string_prop" -> TypePropertyDefinition(
+            Some(false),
+            Some(false),
+            None,
+            None,
+            Some("string_prop"),
+            PropertyType.TextProperty())
+        )
+      )
+    )
+    new BatchApiRelation(config, statusId, Usage.Node, typing, pollInterval, maxPollDuration)(
+      spark.sqlContext)
+  }
 
-  private def readAll(relation: BatchApiRelation, api: FakeBatchApi): List[String] = {
+  private def readAllExternalIds(relation: BatchApiRelation, api: FakeBatchApi): List[String] = {
+    val nodes = readAll(relation, api)
+    nodes.map(_.externalId)
+  }
+
+  private def readAll(relation: BatchApiRelation, api: FakeBatchApi): List[InstanceDefinition] = {
     val streams = relation.getStreams(clientFor(api.backend))
     (streams should have).size(1)
-    streams.head.compile.toList.unsafeRunSync().map(_.externalId)
+    streams.head.compile.toList.unsafeRunSync()
+  }
+
+  it should "expose instance properties as relation columns" in {
+    val rel = relation(config())
+    rel.schema should contain(StructField("int_prop", LongType, nullable = true))
+    rel.schema should contain(StructField("string_prop", StringType, nullable = false))
+  }
+
+  it should "include view properties in the projected nodes" in {
+    val api = new FakeBatchApi(
+      pollResponses = Seq(pollReady),
+      readCursors = Seq("c1"),
+      pages = Map(
+        "c1" -> page(Seq("a", "b"), None)
+      )
+    )
+
+    val rel = relation(config())
+    val nodes = readAll(rel, api)
+
+    nodes.foreach { node =>
+      val projected =
+        rel.toProjectedInstance(node, None, Array("externalId", "int_prop", "string_prop"))
+
+      projected.externalId shouldBe node.externalId
+      projected.properties shouldBe Array[Any](node.externalId, 123, "text")
+    }
   }
 
   it should "follow nextCursor until it is absent" in {
@@ -168,7 +229,7 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
       )
     )
 
-    readAll(relation(config()), api) shouldBe List("a", "b", "c")
+    readAllExternalIds(relation(config()), api) shouldBe List("a", "b", "c")
 
     api.recorded.map(r => (r.method, r.path, r.body)) shouldBe List(
       ("GET", basePath :+ "poll" :+ statusId.toString, ""),
@@ -188,7 +249,7 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
       )
     )
 
-    readAll(relation(config()), api) shouldBe List("a", "b")
+    readAllExternalIds(relation(config()), api) shouldBe List("a", "b")
   }
 
   it should "poll until the batch is ready, counting each status" in {
@@ -199,7 +260,8 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
       pages = Map("c1" -> page(Seq("a"), None))
     )
 
-    readAll(relation(config(collectMetrics = true, metricsPrefix = prefix)), api) shouldBe List("a")
+    readAllExternalIds(relation(config(collectMetrics = true, metricsPrefix = prefix)), api) shouldBe List(
+      "a")
 
     api.recorded.count(_.path.contains("poll")) shouldBe 5
     def pollCount(status: String): Long =
@@ -218,7 +280,7 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
     )
 
     val e = intercept[CdfSparkException] {
-      readAll(relation(config()), api)
+      readAllExternalIds(relation(config()), api)
     }
 
     e.getMessage should include(statusId.toString)
@@ -233,7 +295,7 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
     )
 
     val e = intercept[CdfSparkException] {
-      readAll(relation(config(), pollInterval = 600.millisecond), api)
+      readAllExternalIds(relation(config(), pollInterval = 600.millisecond), api)
     }
 
     e.getMessage should include(statusId.toString)
@@ -253,7 +315,10 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
       pageResponseDelay = 100.millisecond
     )
 
-    readAll(relation(config(), pollInterval = 900.millisecond), api) shouldBe List("a", "b", "c")
+    readAllExternalIds(relation(config(), pollInterval = 900.millisecond), api) shouldBe List(
+      "a",
+      "b",
+      "c")
   }
 
   it should "tag its requests with the BATCHAPI resource type" in {
@@ -263,7 +328,7 @@ class BatchApiRelationTest extends FlatSpec with Matchers {
       pages = Map("c1" -> page(Seq("a"), None))
     )
 
-    readAll(relation(config()), api) shouldBe List("a")
+    readAllExternalIds(relation(config()), api) shouldBe List("a")
 
     (api.recorded should have).size(3)
     api.recorded.map(_.resourceType) shouldBe List.fill(3)(Some("BATCHAPI"))

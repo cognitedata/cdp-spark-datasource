@@ -3,7 +3,6 @@ package cognite.spark.v1.fdm
 import cats.Apply
 import cats.effect.IO
 import cats.implicits._
-import cognite.spark.v1.fdm.FlexibleDataModelBaseRelation.ProjectedFlexibleDataModelInstance
 import cognite.spark.v1.fdm.FlexibleDataModelQueryUtils.{
   generateTableExpression,
   queryFilterWithHasData,
